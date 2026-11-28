@@ -1,0 +1,21 @@
+[Unit]
+Description=Amp - Qt/Rust kiosk application
+After=systemd-udevd.service local-fs.target sound.target
+Wants=sound.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/amp-app
+Restart=on-failure
+RestartSec=2
+
+# EGLFS: draw fullscreen directly via KMS/DRM, no X11 compositor.
+Environment=QT_QPA_PLATFORM=eglfs
+Environment=QT_QPA_EGLFS_ALWAYS_SET_MODE=1
+
+# TODO: once the recipe DEPENDS verify the actual QML import path, confirm
+# amp-app finds its qml/ resources (QRC-embedded vs filesystem - check
+# amp-ui's build.rs/qtbridge resource setup).
+
+[Install]
+WantedBy=multi-user.target

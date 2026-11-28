@@ -1,0 +1,57 @@
+header:
+  version: 14
+
+build_system: openembedded-core
+
+machine: raspberrypi3-64
+distro: nodistro
+
+env:
+  # protobuf's bundled copy pulls in a 3rd-party dependency with this
+  # license flag; only needed if a transitive recipe requires it.
+  LICENSE_FLAGS_ACCEPTED: ""
+
+repos:
+  oe-core:
+    url: https://git.openembedded.org/openembedded-core
+    branch: wrynose
+    layers:
+      meta:
+
+  meta-openembedded:
+    url: https://git.openembedded.org/meta-openembedded
+    branch: wrynose
+    layers:
+      meta-oe:
+      meta-python: # meta-qt6's LAYERDEPENDS requires this
+
+  meta-raspberrypi:
+    url: https://git.yoctoproject.org/meta-raspberrypi
+    branch: wrynose
+
+  meta-qt6:
+    url: https://code.qt.io/yocto/meta-qt6.git
+    branch: "6.12"
+
+  meta-amplify:
+    path: meta-amplify
+    layers:
+      .:
+
+local_conf_header:
+  amplify: |
+    # EGLFS kiosk stack: enables qtbase's eglfs/kms/gbm/gles2 PACKAGECONFIG
+    # bundle automatically (see meta-qt6 qtbase_git.bb PACKAGECONFIG_GRAPHICS).
+    # Do NOT add "x11" here - EGLFS is the chosen display backend.
+    DISTRO_FEATURES:append = " opengl"
+
+    # Qt Bridge for Rust (qtbridge crate) needs Qt 6.10+; Amp pins 6.12.
+    PREFERRED_VERSION_qtbase = "6.12.%"
+    PREFERRED_VERSION_qtdeclarative = "6.12.%"
+
+    IMAGE_INSTALL:append = " amp"
+
+    # Reproducible, offline-friendly builds once populated:
+    # BB_GENERATE_MIRROR_TARBALLS = "1"
+
+target: amplify-image
