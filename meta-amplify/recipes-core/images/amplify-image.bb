@@ -11,6 +11,14 @@ CORE_IMAGE_EXTRA_INSTALL += " \
     avahi-daemon \
     packagegroup-core-boot \
 "
+# Bluetooth is disabled (see DISTRO_FEATURES in the kas file), but
+# meta-raspberrypi's raspberrypi3-64.conf still recommends its firmware via
+# MACHINE_EXTRA_RRECOMMENDS. The WiFi firmware next to it stays.
+BAD_RECOMMENDATIONS += " \
+    bluez-firmware-rpidistro-bcm43430a1-hcd \
+    bluez-firmware-rpidistro-bcm4345c0-hcd \
+"
+
 # avahi-daemon: announces the device over mDNS as <hostname>.local
 # (raspberrypi3-64.local by default), so it can be reached without knowing
 # its IP address. See docs/FLASHING.md.

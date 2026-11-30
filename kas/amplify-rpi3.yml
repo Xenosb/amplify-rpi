@@ -48,11 +48,17 @@ local_conf_header:
     # bundle automatically (see meta-qt6 qtbase_git.bb PACKAGECONFIG_GRAPHICS).
     DISTRO_FEATURES:append = " opengl"
 
-    # nodistro's defaults enable these, but neither ends up in the image:
-    # x11 - EGLFS is the display backend, no X server or xcb plugin needed.
-    # ptest - would build and package every recipe's test suite (Qt's alone
-    #         adds hours and tens of GB), which matters most in CI.
-    DISTRO_FEATURES:remove = "x11 ptest"
+    # nodistro's defaults enable these, but the kiosk doesn't use them:
+    # x11       - EGLFS is the display backend, no X server or xcb plugin.
+    # ptest     - would build and package every recipe's test suite (Qt's
+    #             alone adds hours and tens of GB).
+    # 3g, nfc   - ofono / neard daemons for hardware the device doesn't have.
+    # nfs       - rpcbind daemon; nothing is mounted over NFS.
+    # vulkan    - the Pi 3's VideoCore IV GPU has no Mesa Vulkan driver.
+    # bluetooth - bluez5, pi-bluetooth (hciuart) and their services. The
+    #             BT firmware is a machine recommendation, dropped in
+    #             amplify-image.bb.
+    DISTRO_FEATURES:remove = "x11 ptest 3g nfc nfs vulkan bluetooth"
 
     # Qt Bridge for Rust (qtbridge crate) needs Qt 6.10+; Amp pins 6.12.
     PREFERRED_VERSION_qtbase = "6.12.%"
