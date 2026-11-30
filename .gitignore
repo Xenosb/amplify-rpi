@@ -9,3 +9,6 @@ oe-core/
 meta-openembedded/
 meta-raspberrypi/
 meta-qt6/
+
+# packaged images from scripts/package-image.sh
+dist/

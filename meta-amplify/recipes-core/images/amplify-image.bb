@@ -8,8 +8,12 @@ IMAGE_FEATURES += "ssh-server-openssh"
 CORE_IMAGE_EXTRA_INSTALL += " \
     amp \
     alsa-utils \
+    avahi-daemon \
     packagegroup-core-boot \
 "
+# avahi-daemon: announces the device over mDNS as <hostname>.local
+# (raspberrypi3-64.local by default), so it can be reached without knowing
+# its IP address. See docs/FLASHING.md.
 
 # amp-control listens on :50051 for its control protocol; adjust/firewall
 # once the network topology (and whether this needs to reach the open

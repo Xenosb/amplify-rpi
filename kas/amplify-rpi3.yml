@@ -60,6 +60,11 @@ local_conf_header:
 
     IMAGE_INSTALL:append = " amp"
 
+    # DEVELOPMENT/TEST IMAGE: root has no password and may log in over SSH
+    # and on the local console - anyone who can reach the device gets root.
+    # Remove this line before building anything that leaves the bench.
+    EXTRA_IMAGE_FEATURES += "empty-root-password allow-empty-password allow-root-login"
+
     # Onboard WiFi/BT firmware (linux-firmware-rpidistro, pulled in by
     # packagegroup-base) is gated behind this license flag.
     LICENSE_FLAGS_ACCEPTED += "synaptics-killswitch"

@@ -115,16 +115,23 @@ jobs:
           path: ${{ env.KAS_WORK_DIR }}/build/sstate-cache
           key: sstate-${{ github.run_id }}-${{ github.run_attempt }}
 
+      # Same package testers get from a local build: raw .img + .bmap,
+      # checksums, build info and the flashing guide (docs/FLASHING.md).
+      - name: Package image
+        id: package
+        if: steps.build.outcome == 'success'
+        run: |
+          zip_path=$(scripts/package-image.sh "$KAS_WORK_DIR/build" "$RUNNER_TEMP/dist" | tail -1)
+          echo "zip=$zip_path" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$zip_path" .zip)" >> "$GITHUB_OUTPUT"
+
       - name: Upload image
         if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: amplify-image-raspberrypi3-64
-          # Follow the deploy dir's "latest" symlinks; the image is already
-          # bzip2-compressed, so skip the artifact zip's own compression.
-          path: |
-            ${{ env.KAS_WORK_DIR }}/build/tmp/deploy/images/raspberrypi3-64/amplify-image-raspberrypi3-64.rootfs.wic.bz2
-            ${{ env.KAS_WORK_DIR }}/build/tmp/deploy/images/raspberrypi3-64/amplify-image-raspberrypi3-64.rootfs.wic.bmap
+          name: ${{ steps.package.outputs.name }}
+          path: ${{ steps.package.outputs.zip }}
+          # Already a compressed zip; don't compress it again.
           compression-level: 0
           if-no-files-found: error
           retention-days: 30

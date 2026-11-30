@@ -88,17 +88,33 @@ file) a finished build leaves about 40GB (`tmp` 20GB, `downloads` 13GB,
 `sstate-cache` 8GB), and peak use is well below the no-`rm_work` figure.
 `BB_DISKMON_DIRS` stops the build cleanly if free space drops under 5GB.
 
-The resulting SD card image lands under
+The raw SD card image lands under
 `build/tmp/deploy/images/raspberrypi3-64/amplify-image-raspberrypi3-64.rootfs.wic.bz2`
 (with a matching `.wic.bmap`).
+
+### Packaging for flashing and testing
+
+```sh
+scripts/package-image.sh            # -> dist/amplify-image-raspberrypi3-64-<date>-<commit>.zip
+```
+
+The zip is what to hand to testers. It contains the decompressed `.img`
+(which every flashing tool accepts), its `.bmap`, `SHA256SUMS`,
+`BUILD-INFO.txt` (repo, Amplify and layer commits), `packages.txt`, and
+[`docs/FLASHING.md`](docs/FLASHING.md) as its `README.md`. That guide
+explains how to flash from Linux, macOS and Windows, and how to test and log in.
+
+> The image is currently a **test image**: root has no password and can
+> log in over SSH (`EXTRA_IMAGE_FEATURES` in the kas file). Remove that
+> line before building anything that leaves the bench.
 
 ### CI
 
 [`.github/workflows/build-image.yml`](.github/workflows/build-image.yml)
 builds the image on every push to `main`, on pull requests, and on demand
 (**Actions → Build image → Run workflow**). A successful run uploads the
-`amplify-image-raspberrypi3-64` artifact (the `.wic.bz2` + `.wic.bmap`),
-kept for 30 days.
+same zip that `scripts/package-image.sh` produces, kept for 30 days.
+GitHub wraps every artifact in its own zip, so unzip twice.
 
 It runs on a standard GitHub-hosted runner (4 cores, 6h job limit), so:
 
@@ -113,16 +129,6 @@ It runs on a standard GitHub-hosted runner (4 cores, 6h job limit), so:
 - **Pin the layers** (see gap 5) to get reliable cache hits: with
   branch-tracking layers, any upstream commit can invalidate large parts of
   the cache.
-
-Flash a downloaded image with:
-
-```sh
-unzip amplify-image-raspberrypi3-64.zip
-sudo bmaptool copy amplify-image-raspberrypi3-64.rootfs.wic.bz2 /dev/sdX
-```
-Flash it with `bmaptool` or `dd`, boot the Pi with the Waveshare monitor's
-HDMI + USB-C (power/touch) cables connected, and `amp.service` should start
-automatically.
 
 ## Known gaps to close before this is production-ready
 
@@ -142,7 +148,10 @@ hardware, or a decision, is below.
    Waveshare wiki's Raspberry Pi OS instructions; the wiki itself has an
    internal inconsistency about the Pi-specific resolution (480x1280 vs
    400x1280 elsewhere on the page). Verify the picture is full-screen and
-   right-side-up, and set `DISPLAY_ROTATE` if not.
+   right-side-up. Under the full-KMS driver the firmware's rotation
+   setting (`DISPLAY_ROTATE`) has no effect; rotate in Qt instead with
+   `QT_QPA_EGLFS_ROTATION` (testers can try values on the device, see
+   `docs/FLASHING.md`), then bake the right value into `amp.service`.
 5. **Layers track branches, not commits.** kas warns about this on every
    build. Builds aren't reproducible, and in CI an upstream commit can
    invalidate much of the sstate cache. Run `kas lock kas/amplify-rpi3.yml`

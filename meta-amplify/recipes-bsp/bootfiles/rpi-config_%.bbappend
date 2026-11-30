@@ -3,9 +3,12 @@
 #
 # Panel is HDMI with no standard EDID mode, so Raspberry Pi firmware needs
 # an explicit CVT timing block (from the Waveshare wiki's Pi instructions).
-# Native panel timing is 320x1480; if the physical orientation needs to be
-# rotated, set DISPLAY_ROTATE below (1=90, 2=180, 3=270) - verify on actual
-# hardware, the wiki's PC and Pi sections disagree on the "landscape" size.
+# Native panel timing is 320x1480 - verify on actual hardware, the wiki's PC
+# and Pi sections disagree on the "landscape" size.
+#
+# Rotation: under the full-KMS driver below, the firmware's DISPLAY_ROTATE /
+# display_hdmi_rotate is ignored. Rotate in Qt instead by setting
+# QT_QPA_EGLFS_ROTATION (90/180/270) in amp.service.
 
 HDMI_GROUP = "2"
 HDMI_MODE = "87"
@@ -15,9 +18,6 @@ RPI_EXTRA_CONFIG += " \
 \nmax_framebuffer_height=1920 \
 \nhdmi_timings=320 0 100 32 230 1480 0 10 10 10 0 0 0 60 0 59400000 0 \
 "
-
-# Uncomment and adjust if the panel needs rotating for your enclosure.
-# DISPLAY_ROTATE = "1"
 
 # Full KMS driver (vc4-kms-v3d) instead of the RPi3 default fake-KMS
 # (vc4-fkms-v3d), required for Qt6's eglfs_kms backend.
