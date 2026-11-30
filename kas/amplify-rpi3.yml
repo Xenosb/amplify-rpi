@@ -1,17 +1,21 @@
 header:
   version: 14
 
-build_system: openembedded-core
+build_system: openembedded
 
 machine: raspberrypi3-64
 distro: nodistro
 
-env:
-  # protobuf's bundled copy pulls in a 3rd-party dependency with this
-  # license flag; only needed if a transitive recipe requires it.
-  LICENSE_FLAGS_ACCEPTED: ""
-
 repos:
+  # Without poky, bitbake is not bundled with oe-core. Cloned as a sibling
+  # of oe-core so oe-init-build-env finds it at $OEROOT/../bitbake.
+  # 2.18 is the series oe-core wrynose requires (BB_MIN_VERSION 2.18.0).
+  bitbake:
+    url: https://git.openembedded.org/bitbake
+    branch: "2.18"
+    layers:
+      .: disabled
+
   oe-core:
     url: https://git.openembedded.org/openembedded-core
     branch: wrynose
@@ -50,6 +54,26 @@ local_conf_header:
     PREFERRED_VERSION_qtdeclarative = "6.12.%"
 
     IMAGE_INSTALL:append = " amp"
+
+    # Onboard WiFi/BT firmware (linux-firmware-rpidistro, pulled in by
+    # packagegroup-base) is gated behind this license flag.
+    LICENSE_FLAGS_ACCEPTED += "synaptics-killswitch"
+
+    # Delete each recipe's work dir once it's built - without this a full
+    # build needs well over 140GB (qtdeclarative alone peaks near 50GB).
+    # amp is kept so its build tree is available for debugging.
+    INHERIT += "rm_work"
+    RM_WORK_EXCLUDE += "amp"
+
+    # Stop cleanly instead of filling the disk (nodistro, unlike poky,
+    # sets no disk monitoring by default).
+    BB_DISKMON_DIRS = "\
+        STOPTASKS,${TMPDIR},5G,100K \
+        STOPTASKS,${DL_DIR},5G,100K \
+        STOPTASKS,${SSTATE_DIR},5G,100K \
+        HALT,${TMPDIR},1G,10K \
+        HALT,${DL_DIR},1G,10K \
+        HALT,${SSTATE_DIR},1G,10K"
 
     # Reproducible, offline-friendly builds once populated:
     # BB_GENERATE_MIRROR_TARBALLS = "1"

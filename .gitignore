@@ -3,3 +3,9 @@ build/
 sstate-cache/
 downloads/
 layers/
+# upstream layers cloned by kas into the repo root
+bitbake/
+oe-core/
+meta-openembedded/
+meta-raspberrypi/
+meta-qt6/
