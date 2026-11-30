@@ -1,0 +1,18 @@
+# Same image as amplify-rpi3.yml, built for QEMU (x86-64) so it can be
+# tested on a PC: boots with KVM at near-native speed, renders through the
+# host GPU (virtio-gpu + virgl) and plays audio through the host.
+#
+#   kas-container build kas/amplify-qemux86-64.yml
+#   scripts/run-qemu.sh
+#
+# Everything except MACHINE comes from amplify-rpi3.yml. The Raspberry Pi
+# specific parts (meta-raspberrypi, rpi-config, Pi firmware) are simply not
+# used by this machine. Shares the build directory, downloads and sstate
+# with the Pi build; only machine-specific packages are built separately.
+
+header:
+  version: 14
+  includes:
+    - kas/amplify-rpi3.yml
+
+machine: qemux86-64

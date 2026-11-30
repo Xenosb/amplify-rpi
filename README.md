@@ -108,6 +108,28 @@ explains how to flash from Linux, macOS and Windows, and how to test and log in.
 > log in over SSH (`EXTRA_IMAGE_FEATURES` in the kas file). Remove that
 > line before building anything that leaves the bench.
 
+### Testing on a PC with QEMU
+
+The same image can be built for QEMU (x86-64) and run on a Linux PC, no Pi
+needed. It runs with KVM at near-native speed, renders the UI through the
+host GPU (virtio-gpu + virgl) and plays audio through the host.
+
+```sh
+kas-container build kas/amplify-qemux86-64.yml   # shares build/, downloads and sstate
+scripts/run-qemu.sh
+```
+
+`run-qemu.sh` uses the host's `qemu-system-x86_64` (Debian/Ubuntu:
+`apt install qemu-system-x86`) and needs access to `/dev/kvm`. The Amp UI
+opens in a window sized like the panel (`RES=1480x320`). Mouse clicks act
+as touch input. Log in with `ssh -p 2222 root@localhost` (no password) or
+on the terminal the script runs in. See the top of the script for options
+(`RES`, `GL=0` for software rendering, `AUDIO`, `RESET=1`).
+
+What QEMU does **not** test: the Pi's display driver (vc4), the Waveshare
+panel timing and rotation, its touch controller, and the Pi's own audio
+output. Those still need real hardware.
+
 ### CI
 
 [`.github/workflows/build-image.yml`](.github/workflows/build-image.yml)
