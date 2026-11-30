@@ -40,37 +40,50 @@ jobs:
       - name: Check out
         uses: actions/checkout@v4
 
-      # The runner has ~14GB free by default. Remove preinstalled SDKs we
-      # don't use, then pool the free space on / and the /mnt scratch disk
-      # into a single LVM volume mounted at KAS_WORK_DIR.
-      - name: Free and pool disk space
+      # Remove preinstalled SDKs we don't use, then make KAS_WORK_DIR as large
+      # as possible. Runner images differ: some have a small / plus a separate
+      # scratch disk at /mnt (pooled here into one LVM volume), others have
+      # one large disk (nothing to pool, /mnt is just a directory on /).
+      - name: Free disk space
         run: |
+          set -euo pipefail
           echo "::group::Before"; df -h / /mnt; echo "::endgroup::"
           sudo rm -rf \
             /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
             /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift \
             /opt/az /usr/local/share/powershell /usr/local/share/chromium \
             /opt/microsoft /opt/google /usr/local/julia* || true
-          sudo docker image prune --all --force > /dev/null
-          sudo swapoff -a && sudo rm -f /mnt/swapfile
+          sudo docker image prune --all --force > /dev/null || true
 
-          command -v pvcreate > /dev/null || sudo apt-get install -y -qq lvm2
-          GiB=$((1024 * 1024 * 1024))
-          # Leave room on / for the OS and the kas container image.
-          root_size=$(( $(df --output=avail -B1 / | tail -1) - 8 * GiB ))
-          mnt_size=$(( $(df --output=avail -B1 /mnt | tail -1) - 1 * GiB ))
-          sudo fallocate -l "$root_size" /pv-root.img
-          sudo fallocate -l "$mnt_size" /mnt/pv-mnt.img
-          root_loop=$(sudo losetup --find --show /pv-root.img)
-          mnt_loop=$(sudo losetup --find --show /mnt/pv-mnt.img)
-          sudo pvcreate -qq -f "$root_loop" "$mnt_loop"
-          sudo vgcreate -qq buildvg "$root_loop" "$mnt_loop"
-          sudo lvcreate -qq -y -l 100%FREE -n work buildvg
-          sudo mkfs.ext4 -q -m 0 /dev/buildvg/work
           sudo mkdir -p "$KAS_WORK_DIR"
-          sudo mount -o noatime /dev/buildvg/work "$KAS_WORK_DIR"
+          if mountpoint -q /mnt && [ "$(stat -c %d /mnt)" != "$(stat -c %d /)" ]; then
+            echo "Separate scratch disk at /mnt - pooling it with / into one volume"
+            sudo swapoff -a || true
+            sudo rm -f /mnt/swapfile
+            command -v pvcreate > /dev/null || sudo apt-get install -y -qq lvm2
+            GiB=$((1024 * 1024 * 1024))
+            # Leave room on / for the OS and the kas container image.
+            root_size=$(( $(df --output=avail -B1 / | tail -1) - 8 * GiB ))
+            mnt_size=$(( $(df --output=avail -B1 /mnt | tail -1) - 1 * GiB ))
+            sudo fallocate -l "$root_size" /pv-root.img
+            sudo fallocate -l "$mnt_size" /mnt/pv-mnt.img
+            root_loop=$(sudo losetup --find --show /pv-root.img)
+            mnt_loop=$(sudo losetup --find --show /mnt/pv-mnt.img)
+            sudo pvcreate -qq -f "$root_loop" "$mnt_loop"
+            sudo vgcreate -qq buildvg "$root_loop" "$mnt_loop"
+            sudo lvcreate -qq -y -l 100%FREE -n work buildvg
+            sudo mkfs.ext4 -q -m 0 /dev/buildvg/work
+            sudo mount -o noatime /dev/buildvg/work "$KAS_WORK_DIR"
+          else
+            echo "Single disk - building directly on /"
+          fi
           sudo chown "$(id -u):$(id -g)" "$KAS_WORK_DIR"
-          echo "::group::After"; df -h / /mnt "$KAS_WORK_DIR"; echo "::endgroup::"
+          echo "::group::After"; df -h / "$KAS_WORK_DIR"; echo "::endgroup::"
+
+          free_gb=$(df --output=avail -BG "$KAS_WORK_DIR" | tail -1 | tr -dc 0-9)
+          if [ "$free_gb" -lt 70 ]; then
+            echo "::warning::Only ${free_gb}GB free for the build; a cold build may run out of disk."
+          fi
 
       - name: Install kas
         run: pipx install "kas==${KAS_VERSION}"
