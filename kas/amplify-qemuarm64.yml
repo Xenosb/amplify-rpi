@@ -22,8 +22,27 @@ local_conf_header:
     # packages already built for the Pi: only the kernel, image and a few
     # machine-specific recipes are built for qemuarm64. (local.conf is
     # parsed before the machine config, so this assignment wins.)
-    require conf/machine/include/arm/armv8a/tune-cortexa53.inc
+    #
+    # These are oe-core's tune-cortexa53.inc definitions without its
+    # "require arch-armv8a.inc": qemuarm64's own tune-cortexa57.inc already
+    # pulls that in, and requiring it twice prints ~45 "Duplicate
+    # inclusion" warnings per build.
     DEFAULTTUNE = "cortexa53-nocrypto"
+    TUNEVALID[cortexa53] = "Enable Cortex-A53 specific processor optimizations"
+    TUNE_CCARGS .= "${@bb.utils.contains('TUNE_FEATURES', 'cortexa53', ' -mcpu=cortex-a53', '', d)}"
+    AVAILTUNES += "cortexa53 cortexa53-crypto cortexa53-nocrypto"
+    ARMPKGARCH:tune-cortexa53             = "cortexa53"
+    ARMPKGARCH:tune-cortexa53-crypto      = "cortexa53-crypto"
+    ARMPKGARCH:tune-cortexa53-nocrypto    = "cortexa53-nocrypto"
+    TUNE_FEATURES:tune-cortexa53          = "aarch64 crc cortexa53"
+    TUNE_FEATURES:tune-cortexa53-crypto   = "${TUNE_FEATURES:tune-cortexa53} crypto"
+    TUNE_FEATURES:tune-cortexa53-nocrypto = "${TUNE_FEATURES:tune-cortexa53} nocrypto"
+    PACKAGE_EXTRA_ARCHS:tune-cortexa53             = "${PACKAGE_EXTRA_ARCHS:tune-armv8a-crc} cortexa53"
+    PACKAGE_EXTRA_ARCHS:tune-cortexa53-crypto      = "${PACKAGE_EXTRA_ARCHS:tune-armv8a-crc-crypto} cortexa53 cortexa53-crypto"
+    PACKAGE_EXTRA_ARCHS:tune-cortexa53-nocrypto    = "${PACKAGE_EXTRA_ARCHS:tune-armv8a-crc} cortexa53 cortexa53-nocrypto"
+    BASE_LIB:tune-cortexa53               = "lib64"
+    BASE_LIB:tune-cortexa53-crypto        = "lib64"
+    BASE_LIB:tune-cortexa53-nocrypto      = "lib64"
 
     # Free space inside the root filesystem for logs and changes made in
     # the guest, so the run script never needs to resize it (which would
