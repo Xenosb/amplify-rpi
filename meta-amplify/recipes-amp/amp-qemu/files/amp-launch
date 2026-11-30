@@ -1,0 +1,14 @@
+#!/bin/sh
+# Start amp. When the kernel was booted with amp.software=1 (QEMU without
+# GPU passthrough, e.g. on macOS - see scripts/run-qemu.sh), render with
+# Qt Quick's software renderer on the framebuffer instead of eglfs/OpenGL.
+# Otherwise this changes nothing: amp.service's own environment applies.
+
+for arg in $(cat /proc/cmdline); do
+    if [ "$arg" = "amp.software=1" ]; then
+        export QT_QPA_PLATFORM=linuxfb
+        export QT_QUICK_BACKEND=software
+    fi
+done
+
+exec /usr/bin/amp-app "$@"

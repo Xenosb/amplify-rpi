@@ -11,6 +11,10 @@ CORE_IMAGE_EXTRA_INSTALL += " \
     avahi-daemon \
     packagegroup-core-boot \
 "
+# QEMU test images only: software-rendering switch for VMs without GPU
+# passthrough (see amp-qemu.bb and scripts/run-qemu.sh).
+CORE_IMAGE_EXTRA_INSTALL:append:qemuall = " amp-qemu"
+
 # Bluetooth is disabled (see DISTRO_FEATURES in the kas file), but
 # meta-raspberrypi's raspberrypi3-64.conf still recommends its firmware via
 # MACHINE_EXTRA_RRECOMMENDS. The WiFi firmware next to it stays.
