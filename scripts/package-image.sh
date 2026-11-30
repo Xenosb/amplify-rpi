@@ -65,28 +65,7 @@ cp "$repo_root/docs/FLASHING.md" "$pkg/README.md"
 awk '{ print $1, $3 }' "$manifest" | column -t > "$pkg/packages.txt"
 
 # Record exactly what went into this image.
-amp_srcrev=$(sed -nE 's/^SRCREV[[:space:]]*=[[:space:]]*"([0-9a-f]+)".*/\1/p' \
-    "$repo_root/meta-amplify/recipes-amp/amp/amp_git.bb")
-amp_srcrev=${amp_srcrev:-unknown}
-{
-    echo "Image:        $base"
-    echo "Built:        $(date -u -d "${image_stamp:0:8} ${image_stamp:8:2}:${image_stamp:10:2}:${image_stamp:12:2}" '+%Y-%m-%d %H:%M:%S UTC' 2>/dev/null || echo "$image_stamp")"
-    echo "Packaged:     $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
-    echo "Image size:   $img_size bytes"
-    echo
-    echo "amplify-rpi:  $(git -C "$repo_root" rev-parse HEAD)$( [[ $commit == *-dirty ]] && echo ' (with uncommitted changes)')"
-    echo "Amplify (amp): $amp_srcrev"
-    echo
-    echo "Layers:"
-    for layer in bitbake oe-core meta-openembedded meta-raspberrypi meta-qt6; do
-        dir=$work_dir/$layer
-        if [ -d "$dir/.git" ]; then
-            printf '  %-18s %s (%s)\n' "$layer" \
-                "$(git -C "$dir" rev-parse HEAD)" \
-                "$(git -C "$dir" rev-parse --abbrev-ref HEAD)"
-        fi
-    done
-} > "$pkg/BUILD-INFO.txt"
+KAS_WORK_DIR=$work_dir "$repo_root/scripts/build-info.sh" "$wic" "$base" > "$pkg/BUILD-INFO.txt"
 
 echo "Computing checksums..."
 (cd "$pkg" && sha256sum "$base.img" "$base.img.bmap" > SHA256SUMS)

@@ -37,10 +37,13 @@ repos:
     url: https://code.qt.io/yocto/meta-qt6.git
     branch: "6.12"
 
-  meta-amplify:
-    path: meta-amplify
+  # This repository itself (no url/path = the repo containing this file).
+  # Its layers resolve inside the repo wherever KAS_WORK_DIR is - a
+  # "path: meta-amplify" entry would instead be relative to KAS_WORK_DIR,
+  # which only works when the work dir is the repo root (not in CI).
+  amplify-rpi:
     layers:
-      .:
+      meta-amplify:
 
 local_conf_header:
   amplify: |

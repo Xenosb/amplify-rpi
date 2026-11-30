@@ -16,3 +16,9 @@ header:
     - kas/amplify-rpi3.yml
 
 machine: qemux86-64
+
+local_conf_header:
+  qemu: |
+    # Free space inside the root filesystem for logs and changes made in
+    # the guest, so the run script never needs to resize it.
+    IMAGE_ROOTFS_EXTRA_SPACE = "524288"

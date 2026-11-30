@@ -1,0 +1,31 @@
+# Same image as amplify-rpi3.yml, built for QEMU on 64-bit Arm, for testing
+# on Apple Silicon Macs (and arm64 Linux hosts) at near-native speed using
+# the host's hypervisor (-accel hvf on macOS, KVM on Linux).
+#
+#   kas-container build kas/amplify-qemuarm64.yml
+#   scripts/package-qemu.sh qemuarm64     # -> zip to copy to the Mac
+#
+# Everything except MACHINE comes from amplify-rpi3.yml.
+
+header:
+  version: 14
+  includes:
+    - kas/amplify-rpi3.yml
+
+machine: qemuarm64
+
+local_conf_header:
+  qemu: |
+    # Build with the Pi's CPU tuning instead of qemuarm64's default
+    # (cortex-a57). Every Apple Silicon / modern arm64 core runs
+    # cortexa53-nocrypto code, and it lets this machine reuse all the
+    # packages already built for the Pi: only the kernel, image and a few
+    # machine-specific recipes are built for qemuarm64. (local.conf is
+    # parsed before the machine config, so this assignment wins.)
+    require conf/machine/include/arm/armv8a/tune-cortexa53.inc
+    DEFAULTTUNE = "cortexa53-nocrypto"
+
+    # Free space inside the root filesystem for logs and changes made in
+    # the guest, so the run script never needs to resize it (which would
+    # need e2fsprogs on the host, not available on macOS by default).
+    IMAGE_ROOTFS_EXTRA_SPACE = "524288"
