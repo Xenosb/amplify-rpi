@@ -91,6 +91,35 @@ file) a finished build leaves about 40GB (`tmp` 20GB, `downloads` 13GB,
 The resulting SD card image lands under
 `build/tmp/deploy/images/raspberrypi3-64/amplify-image-raspberrypi3-64.rootfs.wic.bz2`
 (with a matching `.wic.bmap`).
+
+### CI
+
+[`.github/workflows/build-image.yml`](.github/workflows/build-image.yml)
+builds the image on every push to `main`, on pull requests, and on demand
+(**Actions → Build image → Run workflow**). A successful run uploads the
+`amplify-image-raspberrypi3-64` artifact (the `.wic.bz2` + `.wic.bmap`),
+kept for 30 days.
+
+It runs on a standard GitHub-hosted runner (4 cores, 6h job limit), so:
+
+- **A cold build needs 2-3 runs.** The build stops itself after ~4h50m and
+  saves its progress to the Actions cache (sstate); re-run the workflow
+  and it continues from there. The timed-out run shows a warning saying
+  so. Once the cache is warm, runs that only touch `meta-amplify` finish
+  far faster.
+- **Only sstate is cached** (pruned to what the last successful build
+  used, to fit GitHub's 10GB per-repo cache limit). Sources are
+  re-downloaded each run.
+- **Pin the layers** (see gap 5) to get reliable cache hits: with
+  branch-tracking layers, any upstream commit can invalidate large parts of
+  the cache.
+
+Flash a downloaded image with:
+
+```sh
+unzip amplify-image-raspberrypi3-64.zip
+sudo bmaptool copy amplify-image-raspberrypi3-64.rootfs.wic.bz2 /dev/sdX
+```
 Flash it with `bmaptool` or `dd`, boot the Pi with the Waveshare monitor's
 HDMI + USB-C (power/touch) cables connected, and `amp.service` should start
 automatically.
@@ -114,11 +143,10 @@ hardware, or a decision, is below.
    internal inconsistency about the Pi-specific resolution (480x1280 vs
    400x1280 elsewhere on the page). Verify the picture is full-screen and
    right-side-up, and set `DISPLAY_ROTATE` if not.
-5. **Image size.** oe-core's `nodistro` defaults enable `ptest` and `x11`
-   in `DISTRO_FEATURES`, so Qt also builds its test suites and xcb backend.
-   Neither ends up in the image, but they cost hours of build time and tens
-   of GB of disk. Removing them (`DISTRO_FEATURES:remove = "ptest x11"`) is
-   worthwhile, but invalidates every cached result: expect a full rebuild.
+5. **Layers track branches, not commits.** kas warns about this on every
+   build. Builds aren't reproducible, and in CI an upstream commit can
+   invalidate much of the sstate cache. Run `kas lock kas/amplify-rpi3.yml`
+   to generate a lock file pinning each layer, and commit it.
 6. **`amp.service` runs as root** for simplicity (direct DRM/input access
    without udev rules). Fine for a single-purpose kiosk; tighten with a
    dedicated user + `video`/`input` group membership if that matters to you.

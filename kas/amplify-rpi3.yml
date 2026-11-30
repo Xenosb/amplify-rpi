@@ -46,8 +46,13 @@ local_conf_header:
   amplify: |
     # EGLFS kiosk stack: enables qtbase's eglfs/kms/gbm/gles2 PACKAGECONFIG
     # bundle automatically (see meta-qt6 qtbase_git.bb PACKAGECONFIG_GRAPHICS).
-    # Do NOT add "x11" here - EGLFS is the chosen display backend.
     DISTRO_FEATURES:append = " opengl"
+
+    # nodistro's defaults enable these, but neither ends up in the image:
+    # x11 - EGLFS is the display backend, no X server or xcb plugin needed.
+    # ptest - would build and package every recipe's test suite (Qt's alone
+    #         adds hours and tens of GB), which matters most in CI.
+    DISTRO_FEATURES:remove = "x11 ptest"
 
     # Qt Bridge for Rust (qtbridge crate) needs Qt 6.10+; Amp pins 6.12.
     PREFERRED_VERSION_qtbase = "6.12.%"
