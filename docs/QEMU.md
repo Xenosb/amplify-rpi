@@ -82,12 +82,13 @@ Put these in front of the command, for example `RES=1280x800 bash run-qemu.sh`:
 | Option | Default | What it does |
 |---|---|---|
 | `RES` | `1480x320` | Window/screen size, `WIDTHxHEIGHT` |
-| `SSH_PORT` | `2222` | Port for `ssh -p … root@localhost` |
-| `CTRL_PORT` | `50051` | Port where Amp's control service is reachable |
+| `SSH_PORT` | `2222` (or the next free port) | Port for `ssh -p … root@localhost`. The script prints the one it uses |
+| `CTRL_PORT` | `50051` (or the next free port) | Port where Amp's control service is reachable |
 | `MEM`, `SMP` | `2048`, `4` | Memory (MB) and CPU cores for the VM |
 | `GL` | Linux `1`, Mac `0` | `1`: render with your graphics card; `0`: software rendering |
 | `AUDIO` | automatic | Sound output (`coreaudio`, `pipewire`, `pa`, `alsa`), or `none` |
 | `RESET` | `0` | `1`: throw away changes made inside the VM |
+| `DISPLAY_BACKEND` | Linux `gtk`, Mac `cocoa` | `none`: no window (headless; reach it over SSH) |
 
 ## What this does and doesn't test
 

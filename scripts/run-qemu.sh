@@ -14,14 +14,17 @@
 #   MACHINE     qemux86-64 or qemuarm64   (default: matches this computer's CPU)
 #   BUILD_DIR   bitbake build dir         (repo mode; default: $KAS_WORK_DIR/build, else ./build)
 #   RES         display size WxH          (default: 1480x320, the panel in landscape)
-#   SSH_PORT    host port for guest SSH   (default: 2222)
-#   CTRL_PORT   host port for amp-control (default: 50051)
+#   SSH_PORT    host port for guest SSH   (default: 2222, or the next free)
+#   CTRL_PORT   host port for amp-control (default: 50051, or the next free)
 #   MEM, SMP    guest RAM in MB / CPUs    (default: 2048 / 4)
 #   GL          1 = render on the host GPU (virgl), 0 = software rendering
 #               (default: 1 on Linux, 0 on macOS)
 #   AUDIO       qemu audio driver, or none (default: coreaudio on macOS,
 #               pipewire / pa / alsa on Linux, whichever is available)
 #   RESET       1 = discard the guest's changes, start from the built image
+#   DISPLAY_BACKEND  qemu display: gtk (Linux default), cocoa (macOS
+#               default), or none = no window, e.g. for automated tests or a
+#               qemu built without GTK (implies GL=0)
 #
 # The guest writes to a working copy of the root filesystem, so changes made
 # inside it persist across runs until RESET=1 or a newer image is used.
@@ -37,6 +40,29 @@ host_arch=$(uname -m)
 
 die() { echo "error: $*" >&2; exit 1; }
 
+# Started from a snap app's terminal (e.g. VS Code installed as a snap)?
+# Those export their own GTK/GIO module and schema paths, which crash the
+# host's QEMU when it opens its GTK window. Drop every such variable that
+# points into a snap, and restore the desktop's XDG dirs.
+for v in GTK_PATH GTK_EXE_PREFIX GTK_IM_MODULE_FILE GDK_PIXBUF_MODULE_FILE \
+         GDK_PIXBUF_MODULEDIR GSETTINGS_SCHEMA_DIR GIO_MODULE_DIR LOCPATH; do
+    case ${!v:-} in */snap/*) unset "$v" ;; esac
+done
+for v in XDG_DATA_DIRS XDG_CONFIG_DIRS; do
+    orig="${v}_VSCODE_SNAP_ORIG"
+    if [ -n "${!orig:-}" ]; then
+        export "$v=${!orig}"
+    elif [ -n "${!v:-}" ]; then
+        # No saved original: keep only the entries outside snaps.
+        kept=""
+        IFS=: read -r -a dirs <<< "${!v}"
+        for dir in "${dirs[@]}"; do
+            case $dir in */snap/*) ;; *) kept="${kept:+$kept:}$dir" ;; esac
+        done
+        export "$v=$kept"
+    fi
+done
+
 case $host_arch in
     x86_64)        default_machine=qemux86-64 ;;
     arm64|aarch64) default_machine=qemuarm64 ;;
@@ -50,8 +76,8 @@ case $MACHINE in
         kernel_name=bzImage
         machine_opt=q35
         console=ttyS0
-        gpu=virtio-vga
-        gpu_gl=virtio-vga-gl
+        gpu=virtio-gpu-pci
+        gpu_gl=virtio-gpu-gl-pci
         native_arch=x86_64
         ;;
     qemuarm64)
@@ -85,19 +111,27 @@ rootfs=$deploy/$rootfs_name
 disk=$state_dir/$IMAGE-$MACHINE.ext4
 
 RES=${RES:-1480x320}
-SSH_PORT=${SSH_PORT:-2222}
-CTRL_PORT=${CTRL_PORT:-50051}
+# Default ports move up to the next free one if something on this computer
+# already listens there; ports set explicitly are used as given.
+port_busy() { (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null; }
+free_port() {
+    local port=$1
+    while port_busy "$port"; do port=$((port + 1)); done
+    echo "$port"
+}
+SSH_PORT=${SSH_PORT:-$(free_port 2222)}
+CTRL_PORT=${CTRL_PORT:-$(free_port 50051)}
 MEM=${MEM:-2048}
 SMP=${SMP:-4}
 if [ "$host_os" = Darwin ]; then
     GL=${GL:-0}
     AUDIO=${AUDIO:-coreaudio}
-    display_backend=cocoa
+    display_backend=${DISPLAY_BACKEND:-cocoa}
     install_hint="brew install qemu zstd"
 else
     GL=${GL:-1}
     AUDIO=${AUDIO:-auto}
-    display_backend=gtk
+    display_backend=${DISPLAY_BACKEND:-gtk}
     install_hint="sudo apt install qemu-system-x86 qemu-system-arm zstd"
 fi
 
@@ -144,12 +178,17 @@ fi
 # GL=1: the guest renders through the host GPU with virgl (eglfs as on the
 # Pi). GL=0: plain framebuffer; the kernel option amp.software=1 makes amp
 # use Qt Quick's software renderer (see meta-amplify amp-qemu recipe).
-kernel_extra=""
+# amp.res: QEMU's window reports its own size to the virtual GPU, which
+# then offers only that size to the guest; amp-launch (meta-amplify
+# amp-qemu) sets this size as a custom mode instead, and the window follows.
+# -vga none: x86 q35 otherwise adds a standard VGA card next to virtio-gpu.
+kernel_extra="amp.res=${xres}x${yres}"
+[ "$display_backend" = none ] && GL=0   # no window to render GL into
 if [ "$GL" = 1 ]; then
-    display=(-device "$gpu_gl,xres=$xres,yres=$yres" -display "$display_backend,gl=on")
+    display=(-vga none -device "$gpu_gl,xres=$xres,yres=$yres" -display "$display_backend,gl=on")
 else
-    display=(-device "$gpu,xres=$xres,yres=$yres" -display "$display_backend")
-    kernel_extra="amp.software=1"
+    display=(-vga none -device "$gpu,xres=$xres,yres=$yres" -display "$display_backend")
+    kernel_extra="$kernel_extra amp.software=1"
 fi
 
 if [ "$AUDIO" = auto ]; then

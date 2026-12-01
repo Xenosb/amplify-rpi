@@ -108,23 +108,44 @@ explains how to flash from Linux, macOS and Windows, and how to test and log in.
 > log in over SSH (`EXTRA_IMAGE_FEATURES` in the kas file). Remove that
 > line before building anything that leaves the bench.
 
-### Testing on a PC with QEMU
+### Testing on a computer with QEMU
 
-The same image can be built for QEMU (x86-64) and run on a Linux PC, no Pi
-needed. It runs with KVM at near-native speed, renders the UI through the
-host GPU (virtio-gpu + virgl) and plays audio through the host.
+The same image can also be built for QEMU and run in a virtual machine, no
+Pi needed. It's the same software (Amp, Qt, systemd), with the app in a
+window sized like the panel.
+
+| kas file | Runs on | Notes |
+|---|---|---|
+| `kas/amplify-qemux86-64.yml` | x86-64 Linux PC | KVM, UI rendered by the host GPU (virgl) |
+| `kas/amplify-qemuarm64.yml` | Apple Silicon Mac, arm64 Linux | Hypervisor.framework / KVM, software rendering on macOS. Reuses the Pi's packages (same CPU tuning), so it builds quickly after a Pi build. |
+
+On this Linux PC:
 
 ```sh
 kas-container build kas/amplify-qemux86-64.yml   # shares build/, downloads and sstate
 scripts/run-qemu.sh
 ```
 
-`run-qemu.sh` uses the host's `qemu-system-x86_64` (Debian/Ubuntu:
-`apt install qemu-system-x86`) and needs access to `/dev/kvm`. The Amp UI
-opens in a window sized like the panel (`RES=1480x320`). Mouse clicks act
-as touch input. Log in with `ssh -p 2222 root@localhost` (no password) or
-on the terminal the script runs in. See the top of the script for options
-(`RES`, `GL=0` for software rendering, `AUDIO`, `RESET=1`).
+For a Mac, build and package the Arm image, then copy the zip over:
+
+```sh
+kas-container build kas/amplify-qemuarm64.yml
+scripts/package-qemu.sh qemuarm64                # -> dist/amplify-qemu-qemuarm64-<date>-<commit>.zip
+```
+
+On the Mac: `brew install qemu zstd`, unzip, `bash run-qemu.sh`. The
+package's README ([`docs/QEMU.md`](docs/QEMU.md)) covers usage, login
+(`ssh -p 2222 root@localhost`, no password), options and troubleshooting.
+
+QEMU-only pieces in the layer: `amp-qemu` and a `virtio-sound` kernel
+module for audio. `amp-qemu` reads two kernel options that `run-qemu.sh`
+passes:
+
+- `amp.res=WxH` sets the screen size. QEMU's window tells the virtual GPU
+  its own size, and the GPU then offers only that size, so Qt sets a custom
+  mode instead and the window follows it.
+- `amp.software=1` switches Amp to Qt's software renderer when there's no
+  GPU passthrough.
 
 What QEMU does **not** test: the Pi's display driver (vc4), the Waveshare
 panel timing and rotation, its touch controller, and the Pi's own audio
@@ -133,21 +154,34 @@ output. Those still need real hardware.
 ### CI
 
 [`.github/workflows/build-image.yml`](.github/workflows/build-image.yml)
-builds the image on every push to `main`, on pull requests, and on demand
-(**Actions → Build image → Run workflow**). A successful run uploads the
-same zip that `scripts/package-image.sh` produces, kept for 30 days.
+builds on every push to `main`, on pull requests, and on demand
+(**Actions → Build image → Run workflow**). A successful run uploads three
+separate downloads, kept for 30 days:
+
+| Artifact | What it is |
+|---|---|
+| `amplify-image-raspberrypi3-64-…` | SD card image, same as `scripts/package-image.sh` |
+| `amplify-qemu-qemuarm64-…` | QEMU VM for Apple Silicon Macs, same as `scripts/package-qemu.sh qemuarm64` |
+| `amplify-qemu-qemux86-64-…` | QEMU VM for x86-64 Linux, same as `scripts/package-qemu.sh qemux86-64` |
+
 GitHub wraps every artifact in its own zip, so unzip twice.
 
 It runs on a standard GitHub-hosted runner (4 cores, 6h job limit), so:
 
-- **A cold build needs 2-3 runs.** The build stops itself after ~4h50m and
-  saves its progress to the Actions cache (sstate); re-run the workflow
+- **The three images build one after another in one job**, Pi first,
+  sharing one build tree and sstate cache. The QEMU arm64 image reuses most
+  of the Pi's packages; x86-64 needs its own toolchain and Qt. Whatever
+  finished before the time ran out is still uploaded.
+- **A cold build needs several runs.** The build stops itself after ~4h50m
+  and saves its progress to the Actions cache (sstate); re-run the workflow
   and it continues from there. The timed-out run shows a warning saying
   so. Once the cache is warm, runs that only touch `meta-amplify` finish
   far faster.
-- **Only sstate is cached** (pruned to what the last successful build
-  used, to fit GitHub's 10GB per-repo cache limit). Sources are
-  re-downloaded each run.
+- **Only sstate is cached** (pruned to what the last fully successful run
+  used). It holds all three machines, so it may approach GitHub's 10GB
+  per-repo cache limit; if the cache gets evicted between runs, drop
+  `qemux86-64` from `MACHINES` in the workflow. Sources are re-downloaded
+  each run.
 - **Pin the layers** (see gap 5) to get reliable cache hits: with
   branch-tracking layers, any upstream commit can invalidate large parts of
   the cache.
@@ -157,8 +191,8 @@ It runs on a standard GitHub-hosted runner (4 cores, 6h job limit), so:
 The image builds end to end (verified 2026-11-30). What still needs real
 hardware, or a decision, is below.
 
-1. **`amp-crates.inc` must track `SRCREV`.** It's generated from the pinned
-   commit's `Cargo.lock`. When bumping `SRCREV` in `amp_git.bb`, regenerate
+1. **`amp-crates.inc` must track `SRCREV_amplify`.** It's generated from the pinned
+   commit's `Cargo.lock`. When bumping `SRCREV_amplify` in `amp_git.bb`, regenerate
    it with `bitbake -c update_crates amp` and commit both together.
 2. **`LICENSE = "CLOSED"` in `amp_git.bb`** - the Amplify repo has no
    `LICENSE` file as of this writing. Fix this once upstream adds one.

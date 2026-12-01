@@ -1,14 +1,61 @@
 #!/bin/sh
-# Start amp. When the kernel was booted with amp.software=1 (QEMU without
-# GPU passthrough, e.g. on macOS - see scripts/run-qemu.sh), render with
-# Qt Quick's software renderer on the framebuffer instead of eglfs/OpenGL.
-# Otherwise this changes nothing: amp.service's own environment applies.
+# Start amp in a QEMU test VM (see scripts/run-qemu.sh), with two optional
+# kernel command line switches:
+#
+#   amp.software=1  QEMU without GPU passthrough (e.g. on macOS): render with
+#                   Qt Quick's software renderer instead of eglfs/OpenGL.
+#   amp.res=WxH     Screen size to use (e.g. 1480x320, the panel's size).
+#
+# Why amp.res: QEMU's window reports its own size to the virtual GPU, and
+# virtio-gpu only offers that size (640x480, 1280x800, ... depending on the
+# window) as a mode. Qt is told to set a custom mode of the wanted size
+# instead; QEMU then resizes its window to match.
+#
+# Without either switch this changes nothing: amp.service's environment
+# applies.
 
 for arg in $(cat /proc/cmdline); do
-    if [ "$arg" = "amp.software=1" ]; then
-        export QT_QPA_PLATFORM=linuxfb
-        export QT_QUICK_BACKEND=software
-    fi
+    case $arg in
+        amp.software=1)
+            software=1 ;;
+        amp.res=*x*)
+            res=${arg#amp.res=} ;;
+    esac
 done
+
+if [ -n "$software" ]; then
+    export QT_QPA_PLATFORM=linuxfb
+    export QT_QUICK_BACKEND=software
+    # linuxfb drives KMS itself (dumb buffers) so it can set the mode below,
+    # instead of using the fbdev console's fixed size.
+    export QT_QPA_FB_DRM=1
+fi
+
+if [ -n "$res" ]; then
+    w=${res%x*}
+    h=${res#*x}
+    # Reduced-blanking style timings at 60 Hz. The virtual GPU ignores them,
+    # but Qt needs a complete modeline: "clock(kHz) hdisp hss hse htot vdisp
+    # vss vse vtot flags".
+    ht=$((w + 160)); vt=$((h + 23))
+    khz=$((ht * vt * 60 / 1000))
+    clock="$((khz / 1000)).$(printf %03d $((khz % 1000)))"   # MHz
+    modeline="$clock $w $((w + 48)) $((w + 80)) $ht $h $((h + 3)) $((h + 8)) $vt +hsync -vsync"
+    # Qt names outputs <type><number> ("Virtual1"); the kernel's sysfs name
+    # for the same connector is card<N>-<type>-<number> ("card0-Virtual-1").
+    output=Virtual1
+    for c in /sys/class/drm/card*-Virtual-*; do
+        [ -e "$c" ] && output="Virtual${c##*-}" && break
+    done
+    config=/run/amp-kms.json
+    cat > "$config" <<EOF
+{
+  "hwcursor": false,
+  "outputs": [ { "name": "$output", "mode": "$modeline" } ]
+}
+EOF
+    export QT_QPA_EGLFS_KMS_CONFIG=$config
+    export QT_QPA_KMS_CONFIG=$config
+fi
 
 exec /usr/bin/amp-app "$@"

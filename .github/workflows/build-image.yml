@@ -1,7 +1,13 @@
 name: Build image
 
-# Builds the flashable SD card image (amplify-image, raspberrypi3-64) with kas
-# on a standard GitHub-hosted runner and uploads it as a workflow artifact.
+# Builds amplify-image with kas on a standard GitHub-hosted runner, for three
+# machines, and uploads each as its own workflow artifact:
+#   raspberrypi3-64  the flashable SD card image (kas/amplify-rpi3.yml)
+#   qemuarm64        QEMU VM for Apple Silicon Macs / arm64 Linux
+#   qemux86-64       QEMU VM for x86-64 Linux PCs
+# They build one after another in the same build tree, sharing one sstate
+# cache (qemuarm64 reuses most of the Pi's packages). Separate jobs would each
+# need their own cache, and three don't fit GitHub's 10GB per-repo limit.
 #
 # A cold build (Qt 6 + Rust from source) can take longer than one job is
 # allowed to run on a 4-core runner. The shared-state cache (sstate) is
@@ -23,7 +29,8 @@ permissions:
 
 env:
   KAS_VERSION: "5.5"
-  KAS_FILE: kas/amplify-rpi3.yml
+  # kas/amplify-<name>.yml, built in this order (the Pi image first).
+  MACHINES: rpi3 qemuarm64 qemux86-64
   # Build tree (layers, build/, sstate, downloads). A fixed path keeps the
   # cache key stable; it's backed by the pooled volume created below.
   KAS_WORK_DIR: /home/runner/kas-work
@@ -81,7 +88,7 @@ jobs:
           echo "::group::After"; df -h / "$KAS_WORK_DIR"; echo "::endgroup::"
 
           free_gb=$(df --output=avail -BG "$KAS_WORK_DIR" | tail -1 | tr -dc 0-9)
-          if [ "$free_gb" -lt 70 ]; then
+          if [ "$free_gb" -lt 90 ]; then
             echo "::warning::Only ${free_gb}GB free for the build; a cold build may run out of disk."
           fi
 
@@ -95,20 +102,34 @@ jobs:
           key: sstate-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: sstate-
 
-      - name: Build image
+      # All machines share one time budget. Each one that finishes is
+      # recorded as a step output (rpi3, qemuarm64, qemux86_64) so the
+      # packaging steps below can upload whatever did build.
+      - name: Build images
         id: build
         run: |
           # Objects bitbake reuses get their mtime refreshed; this marker lets
           # the prune step below drop everything this build didn't touch.
           touch "$RUNNER_TEMP/build-start"
+          deadline=$(( $(date +%s) + BUILD_TIMEOUT_MINUTES * 60 ))
           rc=0
-          timeout --signal=INT --kill-after=10m "${BUILD_TIMEOUT_MINUTES}m" \
-            kas-container build "$KAS_FILE" || rc=$?
-          if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
-            echo "::warning::Build stopped after ${BUILD_TIMEOUT_MINUTES} minutes." \
-              "Progress is saved to the sstate cache - re-run the workflow to continue."
-          fi
-          exit "$rc"
+          for m in $MACHINES; do
+            left=$(( (deadline - $(date +%s)) / 60 ))
+            if [ "$left" -lt 5 ]; then
+              rc=124
+            else
+              echo "::group::Build $m (${left} minutes left)"
+              timeout --signal=INT --kill-after=10m "${left}m" \
+                kas-container build "kas/amplify-$m.yml" || rc=$?
+              echo "::endgroup::"
+            fi
+            if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+              echo "::warning::Build time (${BUILD_TIMEOUT_MINUTES} minutes) ran out at $m." \
+                "Progress is saved to the sstate cache - re-run the workflow to continue."
+            fi
+            [ "$rc" -eq 0 ] || exit "$rc"
+            echo "${m//-/_}=success" >> "$GITHUB_OUTPUT"
+          done
 
       - name: Prune stale sstate objects
         if: steps.build.outcome == 'success'
@@ -128,23 +149,53 @@ jobs:
           path: ${{ env.KAS_WORK_DIR }}/build/sstate-cache
           key: sstate-${{ github.run_id }}-${{ github.run_attempt }}
 
-      # Same package testers get from a local build: raw .img + .bmap,
+      # Same packages testers get from a local build. Pi: raw .img + .bmap,
       # checksums, build info and the flashing guide (docs/FLASHING.md).
-      - name: Package image
+      # QEMU: kernel + root filesystem, run-qemu.sh and docs/QEMU.md.
+      - name: Package images
         id: package
-        if: steps.build.outcome == 'success'
+        if: ${{ !cancelled() && steps.build.outputs.rpi3 == 'success' }}
         run: |
-          zip_path=$(scripts/package-image.sh "$KAS_WORK_DIR/build" "$RUNNER_TEMP/dist" | tail -1)
-          echo "zip=$zip_path" >> "$GITHUB_OUTPUT"
-          echo "name=$(basename "$zip_path" .zip)" >> "$GITHUB_OUTPUT"
+          build="$KAS_WORK_DIR/build"
+          dist="$RUNNER_TEMP/dist"
+          out() { echo "$1=$(basename "$2" .zip)" >> "$GITHUB_OUTPUT"; }
+          out rpi3 "$(scripts/package-image.sh "$build" "$dist" | tail -1)"
+          if [ "${{ steps.build.outputs.qemuarm64 }}" = success ]; then
+            out qemuarm64 "$(scripts/package-qemu.sh qemuarm64 "$build" "$dist" | tail -1)"
+          fi
+          if [ "${{ steps.build.outputs.qemux86_64 }}" = success ]; then
+            out qemux86_64 "$(scripts/package-qemu.sh qemux86-64 "$build" "$dist" | tail -1)"
+          fi
+          ls -l "$dist"
 
-      - name: Upload image
-        if: steps.build.outcome == 'success'
+      # One artifact per image, so each downloads separately. The zips are
+      # already compressed; don't compress them again.
+      - name: Upload Raspberry Pi image
+        if: ${{ !cancelled() && steps.package.outputs.rpi3 != '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.package.outputs.name }}
-          path: ${{ steps.package.outputs.zip }}
-          # Already a compressed zip; don't compress it again.
+          name: ${{ steps.package.outputs.rpi3 }}
+          path: ${{ runner.temp }}/dist/${{ steps.package.outputs.rpi3 }}.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload QEMU arm64 (Mac) image
+        if: ${{ !cancelled() && steps.package.outputs.qemuarm64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.qemuarm64 }}
+          path: ${{ runner.temp }}/dist/${{ steps.package.outputs.qemuarm64 }}.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload QEMU x86-64 image
+        if: ${{ !cancelled() && steps.package.outputs.qemux86_64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.qemux86_64 }}
+          path: ${{ runner.temp }}/dist/${{ steps.package.outputs.qemux86_64 }}.zip
           compression-level: 0
           if-no-files-found: error
           retention-days: 30

@@ -10,10 +10,14 @@ CORE_IMAGE_EXTRA_INSTALL += " \
     alsa-utils \
     avahi-daemon \
     packagegroup-core-boot \
+    ttf-dejavu-sans \
 "
+# ttf-dejavu-sans: Amp's QML uses the system's default sans-serif font and
+# ships none of its own; without a font package all text renders as boxes.
 # QEMU test images only: software-rendering switch for VMs without GPU
-# passthrough (see amp-qemu.bb and scripts/run-qemu.sh).
-CORE_IMAGE_EXTRA_INSTALL:append:qemuall = " amp-qemu"
+# passthrough (see amp-qemu.bb and scripts/run-qemu.sh), and the
+# virtio-sound driver (see linux-yocto_%.bbappend).
+CORE_IMAGE_EXTRA_INSTALL:append:qemuall = " amp-qemu kernel-module-virtio-snd"
 
 # Bluetooth is disabled (see DISTRO_FEATURES in the kas file), but
 # meta-raspberrypi's raspberrypi3-64.conf still recommends its firmware via

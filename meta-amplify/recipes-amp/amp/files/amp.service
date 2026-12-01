@@ -3,6 +3,12 @@ Description=Amp - Qt/Rust kiosk application
 After=systemd-udevd.service local-fs.target sound.target
 Wants=sound.target
 
+# Amp owns the screen. Without this, the text-console login on tty1 starts
+# alongside amp, switches the display back to text mode and draws its
+# prompt over the UI. SSH and serial-console logins are unaffected.
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+
 [Service]
 Type=simple
 ExecStart=/usr/bin/amp-app
@@ -12,10 +18,8 @@ RestartSec=2
 # EGLFS: draw fullscreen directly via KMS/DRM, no X11 compositor.
 Environment=QT_QPA_PLATFORM=eglfs
 Environment=QT_QPA_EGLFS_ALWAYS_SET_MODE=1
-
-# TODO: once the recipe DEPENDS verify the actual QML import path, confirm
-# amp-app finds its qml/ resources (QRC-embedded vs filesystem - check
-# amp-ui's build.rs/qtbridge resource setup).
+# Qt expects a UTF-8 locale (glibc has C.UTF-8 built in).
+Environment=LANG=C.UTF-8
 
 [Install]
 WantedBy=multi-user.target

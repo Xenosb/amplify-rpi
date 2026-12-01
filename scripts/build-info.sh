@@ -26,7 +26,7 @@ commit=$(git -C "$repo_root" rev-parse HEAD)
 if [ -n "$(git -C "$repo_root" status --porcelain --untracked-files=no)" ]; then
     commit="$commit (with uncommitted changes)"
 fi
-amp_srcrev=$(sed -nE 's/^SRCREV[[:space:]]*=[[:space:]]*"([0-9a-f]+)".*/\1/p' \
+amp_srcrev=$(sed -nE 's/^SRCREV_amplify[[:space:]]*=[[:space:]]*"([0-9a-f]+)".*/\1/p' \
     "$repo_root/meta-amplify/recipes-amp/amp/amp_git.bb")
 
 echo "Image:         $title"
